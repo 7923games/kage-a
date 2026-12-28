@@ -1,0 +1,202 @@
+// Finds body placements whose shadow looks like a theme, by simulated annealing with the game's own rules.
+import { makeStage, spawnState, clampPos, project, rng } from '../docs/shared/stage.js';
+import { castShadow } from '../docs/shared/score.js';
+import { themeMask } from '../docs/shared/themes.js';
+import { POSE_COUNT, REACH, worldParts } from '../docs/shared/poses.js';
+import { quatAxis, quatMul, quatNorm, sub, add, mul, mad, dot, len, norm, clamp } from '../docs/shared/vec.js';
+
+const S = 64;
+const ROUGH = 0.35;    // cost of each pixel edge, against spikes and pinholes
+const FEATURE = 2.5;   // how much more the telling parts count: ears, tips, notches, holes
+const LAMP_GAP = 2.2;  // closer to the lamp than this, a tiny step moves the shadow a long way
+export const TOUCH = 0.03; // bodies may touch, but not sink into each other deeper than this
+
+/** The theme shrunk to scale, so that a few bodies are enough to fill it. */
+export function scaledMask(theme, size, scale) {
+  const big = themeMask(theme, size), out = new Uint8Array(size * size);
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const x = Math.floor(((i + 0.5) / size - 0.5) / scale * size + size / 2), y = Math.floor(((j + 0.5) / size - 0.5) / scale * size + size / 2);
+    if (x >= 0 && y >= 0 && x < size && y < size) out[j * size + i] = big[y * size + x];
+  }
+  return out;
+}
+
+/** Grows (on = 1) or shrinks (on = 0) a mask by a disc. */
+function grow(m, size, r, on) {
+  const out = m.slice(), R = Math.floor(r);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    if (m[y * size + x] !== on) continue;
+    for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) {
+      if (a * a + b * b <= r * r && x + a >= 0 && y + b >= 0 && x + a < size && y + b < size) out[(y + b) * size + x + a] = on;
+    }
+  }
+  return out;
+}
+
+/** 1 where a rounded-off copy of the shape differs from it: the parts one recognises it by. */
+function features(m, size, scale) {
+  const r = 0.17 * scale * size / 2;
+  const open = grow(grow(m, size, r, 0), size, r, 1), closed = grow(grow(m, size, r, 1), size, r, 0);
+  return m.map((v, k) => +(v ? !open[k] : closed[k]));
+}
+
+/** What a shadow gains on each pixel: positive on the theme, negative outside and worse further out. */
+function weights(m, size, scale) {
+  const f = features(m, size, scale), w = Float32Array.from(m, (v, k) => (v ? 1 : -1) * (f[k] ? FEATURE : 1));
+  let ring = m;
+  for (let d = 1; d <= 8; d++) { // 1/32 of the picture at a time
+    ring = grow(ring, size, size / 32, 1);
+    for (let k = 0; k < w.length; k++) if (!ring[k]) w[k] -= 0.5;
+  }
+  return w;
+}
+
+/** A body as capsules; bars get one or two side by side. */
+function capsules(s) {
+  return worldParts(s).flatMap((p) => {
+    if (p.r) return [p];
+    const [[w], [m, y], [l, z]] = p.half.map((h, k) => [h, p.axes[k]]).sort((a, b) => a[0] - b[0]);
+    const run = mul(z, l - w), side = mul(y, m - w);
+    return (m - w > 0.02 ? [-1, 1] : [0]).map((k) => {
+      const c = mad(p.c, side, k);
+      return { a: sub(c, run), b: add(c, run), r: w };
+    });
+  });
+}
+
+const flat = (c) => [...c.a, ...sub(c.b, c.a), c.r];
+/** Distance between the axes of two flattened capsules [start, direction, radius]. */
+function gap(p, q) {
+  const rx = p[0] - q[0], ry = p[1] - q[1], rz = p[2] - q[2];
+  const a = p[3] * p[3] + p[4] * p[4] + p[5] * p[5], e = q[3] * q[3] + q[4] * q[4] + q[5] * q[5];
+  const f = q[3] * rx + q[4] * ry + q[5] * rz, c = p[3] * rx + p[4] * ry + p[5] * rz, b = p[3] * q[3] + p[4] * q[4] + p[5] * q[5];
+  const den = a * e - b * b;
+  let s = den > 1e-9 ? clamp((b * f - c * e) / den, 0, 1) : 0;
+  let t = e > 1e-9 ? clamp((b * s + f) / e, 0, 1) : 0;
+  s = a > 1e-9 ? clamp((b * t - c) / a, 0, 1) : 0;
+  t = e > 1e-9 ? clamp((b * s + f) / e, 0, 1) : 0;
+  return Math.hypot(rx + p[3] * s - q[3] * t, ry + p[4] * s - q[4] * t, rz + p[5] * s - q[5] * t);
+}
+
+const solid = (s) => ({ p: s.p, reach: REACH[s.b][s.i], caps: capsules(s).map(flat) });
+/** How deep two solids sink into each other: [deepest, sum over their parts]. */
+function sunk(x, y) {
+  if (len(sub(x.p, y.p)) > x.reach + y.reach) return [0, 0];
+  let max = 0, sum = 0;
+  for (const p of x.caps) for (const q of y.caps) {
+    const d = p[6] + q[6] - gap(p, q);
+    if (d > 0) { sum += d; max = Math.max(max, d); }
+  }
+  return [max, sum];
+}
+
+/** Deepest overlap between any two bodies. */
+export function overlap(states) {
+  const b = states.map(solid);
+  return Math.max(0, ...b.flatMap((x, i) => b.slice(0, i).map((y) => sunk(x, y)[0])));
+}
+
+/** Can the player see this body while playing? */
+export function onScreen(stage, p) {
+  const [x, y, z] = project(stage.camera, stage.target, p);
+  return z > 3.5 && Math.abs(x) < 0.92 && Math.abs(y) < 0.88;
+}
+
+/** Length of the outline, in pixel edges. */
+function outline(count, size = S) {
+  let e = 0;
+  for (let k = 0; k < count.length; k++) {
+    const on = count[k] > 0;
+    if (k % size && on !== count[k - 1] > 0) e++;
+    if (k >= size && on !== count[k - size] > 0) e++;
+  }
+  return e;
+}
+
+export function solve(theme, n, seed, scale, iters) {
+  const r = rng(seed ^ 0x5bd1e995), stage = makeStage(seed), target = scaledMask(theme, S, scale), w = weights(target, S, scale);
+  const area = target.reduce((a, b) => a + b, 0), count = new Uint8Array(S * S);
+  const g = () => (r() + r() + r() - 1.5) / 1.5;
+  const states = Array.from({ length: n }, (_, i) => ({ ...spawnState(stage, i, n), i: Math.floor(r() * POSE_COUNT), b: r() < 0.5 ? 1 : 0 }));
+  const masks = states.map((s) => castShadow(stage, s, S)), solids = states.map(solid);
+  const pairs = solids.map((x, i) => solids.map((y, j) => (i === j ? [0, 0] : sunk(x, y)))); // [deepest, sum]
+  let net = 0, edge, best = -Infinity, bestStates = null;
+  for (const m of masks) for (let k = 0; k < m.length; k++) if (m[k] && !count[k]++) net += w[k];
+  edge = outline(count);
+  const total = iters * n;
+  for (let t = 0; t < total; t++) {
+    const cool = 1 - t / total, step = 0.03 + 1.3 * cool * cool, temp = 0.025 * area * cool * cool + 0.01;
+    const push = area * (0.1 + 1.5 * (1 - cool)); // bodies pass through each other early on, and less and less later
+    const i = Math.floor(r() * n), old = states[i], s = { ...old };
+    if (r() < 0.12) { // along the ray from the lamp: the shadow keeps its place
+      s.p = clampPos(stage, add(stage.light, mul(sub(old.p, stage.light), Math.exp(g() * step * 0.5))));
+    } else if (r() < 0.75) s.p = clampPos(stage, old.p.map((x) => x + g() * step));
+    if (r() < 0.55) s.q = quatNorm(quatMul(quatAxis(norm([g(), g(), g()]), g() * step * 1.6), old.q));
+    if (r() < 0.12) s.i = Math.floor(r() * POSE_COUNT);
+    if (r() < 0.06) s.b = 1 - s.b;
+    if (len(sub(s.p, stage.light)) < LAMP_GAP || !onScreen(stage, s.p)) continue;
+    const a = masks[i], b = castShadow(stage, s, S);
+    let d = 0;
+    for (let k = 0; k < b.length; k++) if (a[k] !== b[k]) {
+      if (b[k]) { if (!count[k]) d += w[k]; } else if (count[k] === 1) d -= w[k];
+    }
+    const x = solid(s), row = solids.map((y, j) => (i === j ? [0, 0] : sunk(x, y)));
+    const da = push * row.reduce((t, q, j) => t + q[1] - pairs[i][j][1], 0);
+    if (d - da < -8 * temp - ROUGH * edge) continue; // hopeless whatever the outline does
+    for (let k = 0; k < b.length; k++) count[k] += b[k] - a[k];
+    const e = outline(count), gain = d - da - ROUGH * (e - edge);
+    if (gain < 0 && r() >= Math.exp(gain / temp)) {
+      for (let k = 0; k < b.length; k++) count[k] -= b[k] - a[k];
+      continue;
+    }
+    edge = e;
+    masks[i] = b;
+    states[i] = s;
+    solids[i] = x;
+    row.forEach((q, j) => { pairs[i][j] = pairs[j][i] = q; });
+    net += d;
+    if (net - ROUGH * edge > best && states.every((q) => onScreen(stage, q.p)) && pairs.every((l) => l.every((q) => q[0] <= TOUCH))) {
+      best = net - ROUGH * edge;
+      bestStates = states.map((q) => ({ ...q }));
+    }
+  }
+  return bestStates && { stage, states: bestStates };
+}
+
+/** Share of the shadow that hangs together in one piece. */
+function wholeness(m, size) {
+  const seen = new Uint8Array(m.length);
+  let all = 0, most = 0;
+  for (let k = 0; k < m.length; k++) {
+    if (!m[k] || seen[k]) continue;
+    const todo = [k];
+    let c = 0;
+    seen[k] = 1;
+    while (todo.length) {
+      const q = todo.pop(), x = q % size;
+      c++;
+      for (const o of [x && q - 1, x < size - 1 && q + 1, q - size, q + size]) if (o !== false && m[o] && !seen[o]) { seen[o] = 1; todo.push(o); }
+    }
+    all += c;
+    most = Math.max(most, c);
+  }
+  return most / all;
+}
+
+/**
+ * How well a shadow shows the theme, roughly as an eye would see it.
+ * match: filled minus spilled. far: errors too big to be a wobbly outline (a missing ear, a stray arm).
+ * rough: length of the outline compared with the theme's. whole: share of the biggest piece.
+ */
+export function judge(theme, scale, stage, states, size = 128) {
+  const m = scaledMask(theme, size, scale), got = new Uint8Array(size * size);
+  for (const s of states) castShadow(stage, s, size, got);
+  const near = 0.035 * size, wideM = grow(m, size, near, 1), wideGot = grow(got, size, near, 1);
+  let area = 0, bad = 0, far = 0;
+  for (let k = 0; k < m.length; k++) {
+    area += m[k];
+    bad += m[k] !== got[k];
+    far += (m[k] && !wideGot[k]) || (got[k] && !wideM[k]);
+  }
+  return { match: 1 - bad / area, far: far / area, rough: outline(got, size) / outline(m, size), whole: wholeness(got, size) };
+}

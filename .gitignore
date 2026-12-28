@@ -1,0 +1,4 @@
+node_modules/
+*.log
+# Masters of the music; the game only uses the mp3 files
+docs/music/*.wav

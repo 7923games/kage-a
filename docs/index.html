@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KAGE-A | みんなでつくる影絵ゲーム</title>
+<meta name="description" content="暗闇でポーズをとって、みんなの影でお題の形をつくるブラウザゲーム">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23f3e4c4'/><circle cx='16' cy='8' r='4.5' fill='%23151019'/><path d='M5 15h22M16 14v7M16 20l-7 8M16 20l7 8' stroke='%23151019' stroke-width='5' stroke-linecap='round'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@500;900&display=swap">
+<link rel="stylesheet" href="./style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body data-screen="title">
+<canvas id="view"></canvas>
+
+<section id="title" class="screen">
+  <div class="menu">
+    <h1>KAGE-A</h1>
+    <p>暗闇でポーズ。ライトがついたら、影絵。</p>
+    <label class="field"><span>なまえ <small>本名は入れないでください。</small></span>
+      <input id="name" maxlength="12" autocomplete="off" placeholder="ななしさん">
+    </label>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-create" aria-controls="pane-create" aria-selected="true">部屋をつくる</button>
+      <button role="tab" id="tab-join" aria-controls="pane-join" aria-selected="false">部屋に入る</button>
+    </div>
+    <form id="pane-create" role="tabpanel" aria-labelledby="tab-create">
+      <fieldset><legend>何人であそぶ？</legend><div class="seg" id="opt-max"></div></fieldset>
+      <button class="primary" type="submit" data-enter>部屋をつくる</button>
+      <button type="submit" value="open" data-enter>オープンな部屋をつくる</button>
+      <p class="note">知らない人も入れる部屋です。画像からつくったお題は出ません。</p>
+      <button type="button" class="quiet" data-odai>画像からお題をつくる</button>
+    </form>
+    <div id="pane-join" role="tabpanel" aria-labelledby="tab-join" hidden>
+      <form id="join-form">
+        <label class="field">部屋コード
+          <input id="code" maxlength="5" autocomplete="off" placeholder="ABCDE">
+        </label>
+        <button class="primary" type="submit" data-enter>入る</button>
+      </form>
+      <button type="button" id="join-open" data-enter>オープンな部屋に入る</button>
+      <p class="note">知らない人の部屋に、番号の小さい順に入ります。</p>
+    </div>
+    <button type="button" id="practice" data-enter>ひとりで練習</button>
+    <a id="maker" href="https://outputter-games.com/" target="_blank" rel="noopener">OUTPUTTER GAMES</a>
+  </div>
+</section>
+
+<section id="lobby" class="screen">
+  <div class="menu">
+    <p id="lobby-kind">オープンな部屋</p>
+    <p class="code" id="lobby-code"></p>
+    <button id="copy-link">招待リンクをコピー</button>
+    <ul id="lobby-players"></ul>
+    <p id="lobby-msg" role="status"></p>
+    <button class="primary" id="start">この人数ではじめる</button>
+    <button class="quiet" data-odai data-host>画像からお題をつくる</button>
+    <button class="quiet" data-leave>部屋を出る</button>
+  </div>
+</section>
+
+<section id="hud">
+  <canvas id="goal" width="220" height="220"></canvas>
+  <div id="clock" role="timer"></div>
+  <div id="me" aria-hidden="true">あなた<br>▼</div>
+  <p id="keys">WASD 移動　／　Space・Shift 上下　／　ホイール ポーズ　／　ドラッグ 回転　／　E まる・しかく</p>
+  <button id="ok" class="primary" aria-pressed="false"><span id="ok-label">OK！</span> <span id="ok-count"></span></button>
+</section>
+
+<section id="intro">
+  <canvas id="intro-goal" width="480" height="480"></canvas>
+  <h2 id="intro-name"></h2>
+</section>
+
+<div id="alarm" role="status"></div>
+
+<section id="result" class="screen">
+  <img id="shot" alt="">
+  <div class="row">
+    <button class="primary" id="next">次のお題</button>
+    <button id="post">Xに投稿</button>
+    <button id="save">画像を保存</button>
+    <button class="quiet" data-odai data-host>画像からお題をつくる</button>
+    <button class="quiet" data-leave>部屋を出る</button>
+  </div>
+  <p id="res-wait"></p>
+</section>
+
+<dialog id="consent" aria-labelledby="consent-title">
+  <form method="dialog">
+    <h2 id="consent-title">みんなとつながります</h2>
+    <p>このゲームは、プレイヤーどうしのブラウザを直接つないで遊びます。</p>
+    <p>そのため、通信に必要な情報（IPアドレス）が相手に伝わります。名前や住所は伝わりません。</p>
+    <button class="primary" id="consent-ok">OK、あそぶ</button>
+    <button class="quiet">やめておく</button>
+  </form>
+</dialog>
+
+<dialog id="odai" aria-labelledby="odai-title">
+  <h2 id="odai-title">画像からお題をつくる</h2>
+  <div id="odai-drop">
+    <canvas id="odai-view" width="288" height="288" hidden></canvas>
+    <p id="odai-hint">形がはっきりした画像がおすすめです。</p>
+  </div>
+  <button type="button" id="odai-pick">画像をえらぶ</button>
+  <input type="file" id="odai-file" accept="image/*" hidden>
+  <div id="odai-tune" hidden>
+    <label class="field">影にする濃さ
+      <input type="range" id="odai-level" min="1" max="254">
+    </label>
+    <label class="check"><input type="checkbox" id="odai-flip"> 白黒を入れかえる</label>
+    <label class="field">お題の名前
+      <input id="odai-name" maxlength="12" autocomplete="off" placeholder="これ">
+    </label>
+    <button type="button" class="primary" id="odai-add">お題にする</button>
+  </div>
+  <div id="odai-queue" hidden>
+    <p>このあと出るお題（押すと取り消し）</p>
+    <ul id="odai-list"></ul>
+  </div>
+  <button type="button" class="quiet" id="odai-close">とじる</button>
+</dialog>
+
+<label id="volume">音量 <input type="range" min="0" max="100" step="5"></label>
+<div id="toast" role="status"></div>
+<script src="./vendor/peerjs.min.js"></script>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
