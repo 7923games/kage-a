@@ -383,7 +383,7 @@ function updateDemo(dt, snap = false) {
     p: [s.p[0], s.p[1] + Math.sin(demo.t * 0.8 + k * 2) * 0.15, s.p[2]],
     q: quatMul(quatAxis([0, 1, 0], Math.sin(demo.t * 0.5 + k) * 0.5), s.q),
     i: DEMO_POSES[(beat + k * 2) % DEMO_POSES.length],
-    b: k === 1 ? 1 : 0,
+    b: [0, 2, 3][k],
   })), myId, snap);
 }
 

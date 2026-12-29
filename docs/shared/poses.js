@@ -1,5 +1,6 @@
-// Two bodies share the same poses: a round one made of capsules and a boxy one made of square bars.
-// Both are just head, trunk and four limbs of one constant thickness.
+// Two people share the same poses: a round one made of capsules and a boxy one made of square bars.
+// Both are just head, trunk and four limbs of one constant thickness. Besides them there are two plain
+// shapes without any limbs or poses: one capsule and one block.
 // Rendering and scoring both use these exact shapes, so what players see is what gets scored.
 import { add, mad, sub, mul, dot, cross, norm, rotate } from './vec.js';
 
@@ -93,8 +94,23 @@ function buildBoxy(p) {
 }
 
 export const POSE_COUNT = POSES.length;
-/** Bones in body space by body type (0 = round, 1 = boxy), then by pose. */
-export const BONES = [POSES.map(buildRound), POSES.map(buildBoxy)];
+
+// The plain shapes stand upright and face +Z like everybody else. No two sides of the block are alike,
+// so turning it gives three different rectangles.
+export const CAPSULE = { r: 0.3, half: 0.4 };         // radius, half length of the straight part
+export const BLOCK = { w: 0.36, h: 0.65, d: 0.2 };    // half sizes
+const capsule = [[[0, -CAPSULE.half, 0], [0, CAPSULE.half, 0], CAPSULE.r]];
+const block = [[[0, -BLOCK.h, 0], [0, BLOCK.h, 0], [BLOCK.w, BLOCK.d], 0, 0]];
+
+/**
+ * Bones in body space by body type, then by pose. Types: 0 = round person, 1 = boxy person, 2 = capsule,
+ * 3 = block. So the odd ones are made of bars and the even ones of capsules.
+ */
+export const BONES = [POSES.map(buildRound), POSES.map(buildBoxy), POSES.map(() => capsule), POSES.map(() => block)];
+export const BODY_COUNT = BONES.length;
+export const isBars = (type) => type % 2 === 1;
+/** Has this body type poses to choose from? */
+export const hasPoses = (type) => type < 2;
 
 /** Oriented box { c, axes, half } of a bar, kept square to the front of the body. */
 export function boxOf([a, b, [w, h], e0, e1]) {
@@ -107,14 +123,13 @@ export function boxOf([a, b, [w, h], e0, e1]) {
 
 const size = (v) => Math.sqrt(dot(v, v));
 /** Bounding radius around the body's centre, [body type][pose]. */
-export const REACH = [
-  BONES[0].map((caps) => Math.max(...caps.flatMap(([a, b, r]) => [size(a) + r, size(b) + r]))),
-  BONES[1].map((bars) => Math.max(...bars.map(boxOf).map(({ c, half }) => size(c) + size(half)))),
-];
+export const REACH = BONES.map((poses, type) => poses.map((bones) => Math.max(...(isBars(type)
+  ? bones.map(boxOf).map(({ c, half }) => size(c) + size(half))
+  : bones.flatMap(([a, b, r]) => [size(a) + r, size(b) + r])))));
 
-/** World-space parts of a player state { p, q, i, b }: capsules, or boxes when b is set. */
+/** World-space parts of a player state { p, q, i, b }: capsules or boxes, depending on the body type b. */
 export function worldParts(s) {
   const at = (v) => add(rotate(s.q, v), s.p);
-  if (!s.b) return BONES[0][s.i].map(([a, b, r]) => ({ a: at(a), b: at(b), r }));
-  return BONES[1][s.i].map(boxOf).map(({ c, axes, half }) => ({ c: at(c), axes: axes.map((v) => rotate(s.q, v)), half }));
+  if (!isBars(s.b)) return BONES[s.b][s.i].map(([a, b, r]) => ({ a: at(a), b: at(b), r }));
+  return BONES[s.b][s.i].map(boxOf).map(({ c, axes, half }) => ({ c: at(c), axes: axes.map((v) => rotate(s.q, v)), half }));
 }

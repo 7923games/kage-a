@@ -90,8 +90,9 @@ export function clampPos(st, p) {
 }
 
 export function spawnState(st, idx, count) {
-  // Line up across the middle of the light beam, so everybody starts with a shadow on the wall.
+  // Line up on the floor in front of the wall, below the picture: doing nothing should not score.
   const mid = add(st.wall, mul(sub(st.light, st.wall), 0.45));
   const p = mad(mid, st.u, (idx - (count - 1) / 2) * Math.min(0.9, 3.2 / count));
-  return { p: clampPos(st, p), q: quatAxis([0, 1, 0], Math.atan2(st.n[0], st.n[2])), i: 0, b: 0 };
+  p[1] = 0.9;
+  return { p: clampPos(st, p), q: quatAxis([0, 1, 0], Math.atan2(st.n[0], st.n[2])), i: 0, b: 2 }; // as a capsule, the easiest body to place
 }

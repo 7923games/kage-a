@@ -1,9 +1,10 @@
 // Finds body placements whose shadow looks like a theme, by simulated annealing with the game's own rules.
+// Only the capsule and the block are used: people cast frayed outlines in which nobody recognises anything.
 import { makeStage, spawnState, clampPos, project, rng } from '../docs/shared/stage.js';
 import { castShadow } from '../docs/shared/score.js';
 import { themeMask } from '../docs/shared/themes.js';
-import { POSE_COUNT, REACH, worldParts } from '../docs/shared/poses.js';
-import { quatAxis, quatMul, quatNorm, sub, add, mul, mad, dot, len, norm, clamp } from '../docs/shared/vec.js';
+import { REACH, worldParts } from '../docs/shared/poses.js';
+import { quatAxis, quatMul, quatNorm, sub, add, mul, mad, dot, len, norm, cross, clamp } from '../docs/shared/vec.js';
 
 const S = 64;
 const ROUGH = 0.35;    // cost of each pixel edge, against spikes and pinholes
@@ -51,19 +52,6 @@ function weights(m, size, scale) {
   return w;
 }
 
-/** A body as capsules; bars get one or two side by side. */
-function capsules(s) {
-  return worldParts(s).flatMap((p) => {
-    if (p.r) return [p];
-    const [[w], [m, y], [l, z]] = p.half.map((h, k) => [h, p.axes[k]]).sort((a, b) => a[0] - b[0]);
-    const run = mul(z, l - w), side = mul(y, m - w);
-    return (m - w > 0.02 ? [-1, 1] : [0]).map((k) => {
-      const c = mad(p.c, side, k);
-      return { a: sub(c, run), b: add(c, run), r: w };
-    });
-  });
-}
-
 const flat = (c) => [...c.a, ...sub(c.b, c.a), c.r];
 /** Distance between the axes of two flattened capsules [start, direction, radius]. */
 function gap(p, q) {
@@ -78,22 +66,54 @@ function gap(p, q) {
   return Math.hypot(rx + p[3] * s - q[3] * t, ry + p[4] * s - q[4] * t, rz + p[5] * s - q[5] * t);
 }
 
-const solid = (s) => ({ p: s.p, reach: REACH[s.b][s.i], caps: capsules(s).map(flat) });
-/** How deep two solids sink into each other: [deepest, sum over their parts]. */
-function sunk(x, y) {
-  if (len(sub(x.p, y.p)) > x.reach + y.reach) return [0, 0];
-  let max = 0, sum = 0;
-  for (const p of x.caps) for (const q of y.caps) {
-    const d = p[6] + q[6] - gap(p, q);
-    if (d > 0) { sum += d; max = Math.max(max, d); }
-  }
-  return [max, sum];
+/** How far a point is outside a box; negative inside. */
+function outside(box, p) {
+  const d = sub(p, box.c), q = box.axes.map((a, k) => Math.abs(dot(d, a)) - box.half[k]);
+  return Math.hypot(...q.map((x) => Math.max(0, x))) + Math.min(0, Math.max(...q));
 }
 
-/** Deepest overlap between any two bodies. */
+/** How deep a flattened capsule sinks into a box; 0 or less if they are apart. */
+function capsuleInBox(c, box) {
+  // The distance along the axis of the capsule has a single valley
+  const at = (t) => outside(box, [c[0] + c[3] * t, c[1] + c[4] * t, c[2] + c[5] * t]);
+  let lo = 0, hi = 1;
+  for (let k = 0; k < 18; k++) {
+    const a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3;
+    if (at(a) < at(b)) hi = b; else lo = a;
+  }
+  return c[6] - at((lo + hi) / 2);
+}
+
+/** How deep two boxes sink into each other (separating axes); 0 or less if they are apart. */
+function boxInBox(p, q) {
+  const d = sub(p.c, q.c), extent = (x, n) => x.axes.reduce((t, a, k) => t + Math.abs(dot(a, n)) * x.half[k], 0);
+  let depth = Infinity;
+  for (const n of [...p.axes, ...q.axes, ...p.axes.flatMap((a) => q.axes.map((b) => cross(a, b)))]) {
+    const l = len(n);
+    if (l < 1e-3) continue; // parallel edges
+    depth = Math.min(depth, (extent(p, n) + extent(q, n) - Math.abs(dot(d, n))) / l);
+    if (depth <= 0) return depth;
+  }
+  return depth;
+}
+
+/** A capsule or a block (see poses.js) for measuring overlaps. */
+const solid = (s) => {
+  const [part] = worldParts(s);
+  return { p: s.p, reach: REACH[s.b][s.i], box: part.half && part, cap: part.r && flat(part) };
+};
+/** How deep two solids sink into each other. */
+function sunk(x, y) {
+  if (len(sub(x.p, y.p)) > x.reach + y.reach) return 0;
+  const d = x.box ? (y.box ? boxInBox(x.box, y.box) : capsuleInBox(y.cap, x.box))
+    : y.box ? capsuleInBox(x.cap, y.box) : x.cap[6] + y.cap[6] - gap(x.cap, y.cap);
+  return Math.max(0, d);
+}
+
+/** Deepest overlap between any two bodies; capsules and blocks only. */
 export function overlap(states) {
   const b = states.map(solid);
-  return Math.max(0, ...b.flatMap((x, i) => b.slice(0, i).map((y) => sunk(x, y)[0])));
+  return Math.max(0, ...b.flatMap((x, i) => b.slice(0, i).map((y) => sunk(x, y))));
 }
 
 /** Can the player see this body while playing? */
@@ -114,12 +134,12 @@ function outline(count, size = S) {
 }
 
 export function solve(theme, n, seed, scale, iters) {
-  const r = rng(seed ^ 0x5bd1e995), stage = makeStage(seed), target = scaledMask(theme, S, scale), w = weights(target, S, scale);
+  const r = rng(seed ^ 0x5bd1e995), kind = () => (r() < 0.5 ? 2 : 3), stage = makeStage(seed), target = scaledMask(theme, S, scale), w = weights(target, S, scale);
   const area = target.reduce((a, b) => a + b, 0), count = new Uint8Array(S * S);
   const g = () => (r() + r() + r() - 1.5) / 1.5;
-  const states = Array.from({ length: n }, (_, i) => ({ ...spawnState(stage, i, n), i: Math.floor(r() * POSE_COUNT), b: r() < 0.5 ? 1 : 0 }));
+  const states = Array.from({ length: n }, (_, i) => ({ ...spawnState(stage, i, n), b: kind() }));
   const masks = states.map((s) => castShadow(stage, s, S)), solids = states.map(solid);
-  const pairs = solids.map((x, i) => solids.map((y, j) => (i === j ? [0, 0] : sunk(x, y)))); // [deepest, sum]
+  const pairs = solids.map((x, i) => solids.map((y, j) => (i === j ? 0 : sunk(x, y))));
   let net = 0, edge, best = -Infinity, bestStates = null;
   for (const m of masks) for (let k = 0; k < m.length; k++) if (m[k] && !count[k]++) net += w[k];
   edge = outline(count);
@@ -132,16 +152,15 @@ export function solve(theme, n, seed, scale, iters) {
       s.p = clampPos(stage, add(stage.light, mul(sub(old.p, stage.light), Math.exp(g() * step * 0.5))));
     } else if (r() < 0.75) s.p = clampPos(stage, old.p.map((x) => x + g() * step));
     if (r() < 0.55) s.q = quatNorm(quatMul(quatAxis(norm([g(), g(), g()]), g() * step * 1.6), old.q));
-    if (r() < 0.12) s.i = Math.floor(r() * POSE_COUNT);
-    if (r() < 0.06) s.b = 1 - s.b;
+    if (r() < 0.06) s.b = kind();
     if (len(sub(s.p, stage.light)) < LAMP_GAP || !onScreen(stage, s.p)) continue;
     const a = masks[i], b = castShadow(stage, s, S);
     let d = 0;
     for (let k = 0; k < b.length; k++) if (a[k] !== b[k]) {
       if (b[k]) { if (!count[k]) d += w[k]; } else if (count[k] === 1) d -= w[k];
     }
-    const x = solid(s), row = solids.map((y, j) => (i === j ? [0, 0] : sunk(x, y)));
-    const da = push * row.reduce((t, q, j) => t + q[1] - pairs[i][j][1], 0);
+    const x = solid(s), row = solids.map((y, j) => (i === j ? 0 : sunk(x, y)));
+    const da = push * row.reduce((t, q, j) => t + q - pairs[i][j], 0);
     if (d - da < -8 * temp - ROUGH * edge) continue; // hopeless whatever the outline does
     for (let k = 0; k < b.length; k++) count[k] += b[k] - a[k];
     const e = outline(count), gain = d - da - ROUGH * (e - edge);
@@ -155,7 +174,7 @@ export function solve(theme, n, seed, scale, iters) {
     solids[i] = x;
     row.forEach((q, j) => { pairs[i][j] = pairs[j][i] = q; });
     net += d;
-    if (net - ROUGH * edge > best && states.every((q) => onScreen(stage, q.p)) && pairs.every((l) => l.every((q) => q[0] <= TOUCH))) {
+    if (net - ROUGH * edge > best && states.every((q) => onScreen(stage, q.p)) && pairs.every((l) => l.every((q) => q <= TOUCH))) {
       best = net - ROUGH * edge;
       bestStates = states.map((q) => ({ ...q }));
     }

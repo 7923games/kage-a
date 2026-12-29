@@ -1,7 +1,7 @@
 // Keyboard / mouse control of the local player. Movement is relative to the camera.
 import { quatAxis, quatMul, quatNorm, norm, cross, sub, mad, len } from '../shared/vec.js';
 import { clampPos } from '../shared/stage.js';
-import { POSE_COUNT } from '../shared/poses.js';
+import { POSE_COUNT, BODY_COUNT, hasPoses } from '../shared/poses.js';
 
 const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight']);
 const SPEED = 3.8, LIFT = 3, TURN = 0.011;
@@ -12,7 +12,8 @@ export class Input {
     this.hooks = hooks;
     this.active = false;
     this.vel = [0, 0, 0];
-    this.boxy = localStorage.getItem('kage.boxy') === '1' ? 1 : 0;
+    const body = parseInt(localStorage.getItem('kage.body'), 10);
+    this.body = body >= 0 && body < BODY_COUNT ? body : null; // null = never chosen
     let wheel = 0, lastWheel = 0;
 
     addEventListener('keydown', (e) => {
@@ -21,8 +22,8 @@ export class Input {
       if (e.repeat) return;
       if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); hooks.ok(); }
       if (e.code === 'KeyE' && this.me && !hooks.locked()) {
-        this.me.b = this.boxy = 1 - this.boxy;
-        localStorage.setItem('kage.boxy', String(this.boxy));
+        this.me.b = this.body = (this.me.b + 1) % BODY_COUNT;
+        localStorage.setItem('kage.body', String(this.body));
         hooks.pose();
       }
       if (e.code === 'KeyR' && this.me && !hooks.locked()) this.me.q = [...this.home];
@@ -52,7 +53,7 @@ export class Input {
     addEventListener('wheel', (e) => {
       if (!this.active) return;
       e.preventDefault();
-      if (hooks.locked() || !this.me) return;
+      if (hooks.locked() || !this.me || !hasPoses(this.me.b)) return;
       const now = performance.now();
       if (now - lastWheel > 250) wheel = 0;
       lastWheel = now;
@@ -69,7 +70,7 @@ export class Input {
 
   begin(stage, state) {
     this.stage = stage;
-    this.me = { p: [...state.p], q: [...state.q], i: state.i, b: this.boxy };
+    this.me = { p: [...state.p], q: [...state.q], i: state.i, b: this.body ?? state.b };
     this.home = [...state.q];
     this.vel = [0, 0, 0];
     this.fwd = norm(sub(stage.target, stage.camera));

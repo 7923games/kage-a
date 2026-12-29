@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WALL_HALF, FOV } from '../shared/stage.js';
-import { BONES, boxOf } from '../shared/poses.js';
+import { BONES, BLOCK, CAPSULE, boxOf, isBars, hasPoses } from '../shared/poses.js';
 
 const V = (a) => new THREE.Vector3(...a);
 const UP = new THREE.Vector3(0, 1, 0);
@@ -41,7 +41,29 @@ function paint(brightness) {
 }
 const skin = () => new THREE.MeshStandardMaterial({ color: WHITE, roughness: 0.9, shadowSide: THREE.DoubleSide });
 
-/** White mannequin with a round and a boxy body; only the chosen one is shown and scored. */
+const INKY = new THREE.MeshStandardMaterial({ color: '#17121b', roughness: 0.6 });
+/** Eyes and a mouth on the front (+Z) of a plain shape, to tell which way it looks. They cast no shadow. */
+function face(type) {
+  const front = isBars(type) ? () => BLOCK.d : (x) => Math.sqrt(CAPSULE.r ** 2 - x * x); // surface at x
+  const g = new THREE.Group(), y = CAPSULE.half * 0.72, dot = new THREE.SphereGeometry(1, 16, 12);
+  for (const x of [-0.135, 0.135]) {
+    const eye = new THREE.Mesh(dot, INKY);
+    eye.position.set(x, y, front(x));
+    eye.scale.set(0.048, 0.07, 0.02);
+    eye.rotation.y = isBars(type) ? 0 : Math.asin(x / CAPSULE.r);
+    g.add(eye);
+  }
+  const smile = Array.from({ length: 13 }, (_, k) => {
+    const a = Math.PI * (1.15 + 0.7 * k / 12), x = Math.cos(a) * 0.115;
+    return new THREE.Vector3(x, y - 0.06 + Math.sin(a) * 0.115, front(x));
+  });
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(smile), 24, 0.019, 8), INKY));
+  return g;
+}
+
+const FACES = BONES.map((_, type) => (hasPoses(type) ? null : face(type)));
+
+/** A white player with every type of body; only the chosen one is shown and scored. */
 class Human {
   constructor(material) {
     this.root = new THREE.Group();
@@ -49,15 +71,16 @@ class Human {
     this.q = new THREE.Quaternion();
     this.i = this.b = 0;
     this.bodies = BONES.map((poses, type) => {
-      const group = new THREE.Group();
+      const group = new THREE.Group(), bars = isBars(type);
       this.root.add(group);
+      if (FACES[type]) group.add(FACES[type].clone());
       const bones = poses[0].map(([a, b, r]) => ({
         a: V(a),
         b: V(b),
-        meshes: (type ? [cube] : [ball, ball, tube]).map((g) => {
+        meshes: (bars ? [cube] : [ball, ball, tube]).map((g) => {
           const m = new THREE.Mesh(g, material);
           m.castShadow = m.receiveShadow = true;
-          if (!type) m.scale.setScalar(r);
+          if (!bars) m.scale.setScalar(r);
           group.add(m);
           return m;
         }),
@@ -86,7 +109,7 @@ class Human {
     this.bodies[this.b].bones.forEach(({ a, b, meshes }, n) => {
       a.lerp(V(target[n][0]), k);
       b.lerp(V(target[n][1]), k);
-      if (this.b) {
+      if (isBars(this.b)) {
         const { c, axes, half } = boxOf([a.toArray(), b.toArray(), ...target[n].slice(2)]);
         meshes[0].position.set(...c);
         meshes[0].quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(...axes.map(V)));

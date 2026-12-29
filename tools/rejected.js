@@ -1,11 +1,11 @@
 // Attempts thrown out by eye although their score is fine, as head count/theme/stage seed.
 // They belong to the current PLAN in make-puzzles.js; after changing that, look at the pictures again.
 export const REJECTED = new Set([
-  '2/house/36196', '2/house/36651', '2/house/36532', '2/crown/41313', '2/crown/41719', '2/tree/37330', '2/tree/37659', '2/tree/37617', '2/star/35090', '2/star/35069', '2/turtle/48159', '2/turtle/48264', '2/turtle/48348', '2/bear/45940', '2/moon/35839', '2/cat/45268', '2/elephant/48551',
-  '3/house/26473', '3/tree/27159', '3/tree/27278', '3/crown/29658',
-  '4/house/19704', '4/house/19767', '4/car/22525', '4/car/22413', '4/bear/24079', '4/bear/24023', '4/penguin/24716', '4/turtle/24898', '4/snowman/22623', '4/apple/20663',
-  '5/house/14069', '5/house/14027', '5/crown/16015', '5/car/16477', '5/moon/13922', '5/ghost/16771',
-  '6/elephant/13250', '6/elephant/13208',
-  '7/house/5165', '7/house/5116', '7/bear/7734', '7/car/6887', '7/elephant/8630', '7/elephant/8609',
-  '8/penguin/4262', '8/snowman/3135', '8/crown/2743',
+  '2/star/90845', '2/star/90880', '2/star/91188', '2/star/90670', '2/star/91153', '2/star/90761', '2/house/93736', '2/fuji/95724', '2/fuji/95570', '2/tree/96396', '2/tree/96270', '2/crown/106343', '2/crown/106623', '2/crown/106595', '2/crown/106609', '2/crown/106588', '2/crown/106070', '2/car/109752', '2/car/109878', '2/car/108919', '2/car/109332', '2/car/110256', '2/car/109101', '2/bear/118348', '2/bear/118607', '2/bear/117627', '2/bear/117991', '2/bear/118208', '2/bear/117298', '2/chick/120882', '2/penguin/122184', '2/penguin/122009', '2/penguin/121568', '2/penguin/122023', '2/penguin/122331', '2/penguin/122709', '2/turtle/123108', '2/turtle/123066',
+  '3/star/65022', '3/star/64910', '3/crown/76138', '3/crown/75893', '3/crown/75851', '3/crown/75641', '3/car/78259', '3/car/77608', '3/house/67157', '3/tree/69600',
+  '4/tree/49650', '4/tree/49699', '4/chick/61263', '4/chick/61396',
+  '5/house/32787', '5/house/32773', '5/chick/43721',
+  '6/house/20852', '6/house/20775', '6/car/25605',
+  '7/house/10569', '7/house/10415',
+  '8/house/2092', '8/house/2155', '8/car/5564',
 ]);

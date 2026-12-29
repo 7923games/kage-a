@@ -11,25 +11,25 @@ import { quatNorm } from '../docs/shared/vec.js';
 import { REJECTED } from './rejected.js';
 import { solve, judge, overlap, onScreen, TOUCH } from './solve.js';
 
-const LOOKED_AT = 4; // the best attempts, which somebody has looked at (see rejected.js) ...
-const KEEP = 3;      // ... and how many of them are used, each on another stage
+const LOOKED_AT = 6; // the best attempts, which somebody has looked at (see rejected.js) ...
+const KEEP = 4;      // ... and how many of them are used, each on another stage
 // How much a shadow looks like its theme (see judge); anything below GOOD, or in pieces, is dropped.
 const GOOD = 0.8;
 const worth = (f) => f.match - 2 * f.far - 0.15 * Math.max(0, f.rough - 1.1);
 const isGood = (f) => worth(f) >= GOOD && f.whole > 0.98;
 // By head count: attempts per theme, steps per body, and picture size (fewer bodies, smaller picture)
-const PLAN = [null, [150, 8000, 0.9, 1.1], [80, 9000, 0.58, 0.76], [50, 8000, 0.65, 0.85], [36, 7000, 0.75, 0.92],
-  [30, 6000, 0.8, 1], [26, 6000, 0.85, 1], [22, 6000, 0.88, 1], [20, 6000, 0.9, 1]];
+const PLAN = [null, [60, 6000, 0.9, 1.1], [200, 8000, 0.6, 0.85], [140, 8000, 0.68, 0.9], [100, 7000, 0.75, 0.95],
+  [80, 7000, 0.8, 1], [65, 7000, 0.85, 1], [55, 7000, 0.88, 1], [45, 7000, 0.9, 1]];
 
 const themesFor = (n) => (n === 1 ? EASY_THEMES : THEMES);
-const unpack = (b) => ({ p: b.slice(0, 3).map((x) => x / 1000), q: quatNorm(b.slice(3, 7).map((x) => x / 1000)), i: b[7], b: b[8] });
+const unpack = (b) => ({ p: b.slice(0, 3).map((x) => x / 1000), q: quatNorm(b.slice(3, 7).map((x) => x / 1000)), i: 0, b: b[7] });
 
 if (!isMainThread) {
   parentPort.on('message', ({ theme, n, seed, scale, steps }) => {
     const t = themesFor(n).find((x) => x.id === theme), got = solve(t, n, seed, scale, steps);
     if (!got) return parentPort.postMessage(null);
     // Judge what will really be stored, after rounding
-    const bodies = got.states.map((s) => [...s.p, ...s.q].map((x) => Math.round(x * 1000)).concat(s.i, s.b));
+    const bodies = got.states.map((s) => [...s.p, ...s.q].map((x) => Math.round(x * 1000)).concat(s.b));
     const stage = makeStage(seed), states = bodies.map(unpack).map((s) => ({ ...s, p: clampPos(stage, s.p) }));
     const ok = overlap(states) <= TOUCH + 0.002 && states.every((s) => onScreen(stage, s.p));
     parentPort.postMessage(ok ? { theme, n, seed, scale, ...judge(t, scale, stage, states), bodies } : null);
@@ -68,6 +68,6 @@ if (!isMainThread) {
   }
   writeFileSync(new URL('../docs/shared/puzzles.js', import.meta.url),
     `// Made by tools/make-puzzles.js, do not edit.
-// PUZZLES[head count][theme id] = [[stage seed, size of the drawing x1000, ...bodies], ...]; body = position and rotation x1000, pose, boxy.
+// PUZZLES[head count][theme id] = [[stage seed, size of the drawing x1000, ...bodies], ...]; body = position and rotation x1000, body type.
 export const PUZZLES = ${JSON.stringify(out).replaceAll(']]],', ']]],\n')};\n`);
 }

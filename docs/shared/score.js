@@ -1,6 +1,6 @@
 // Pixel-based scoring: cast a ray from the light to every pixel of the wall and test it against the bodies.
 import { sub, add, mul, dot } from './vec.js';
-import { worldParts, REACH } from './poses.js';
+import { worldParts, isBars, REACH } from './poses.js';
 import { WALL_HALF } from './stage.js';
 import { themeMask } from './themes.js';
 
@@ -19,10 +19,10 @@ export function castShadow(stage, state, size, mask = new Uint8Array(size * size
   const { wall, u, v, n, light } = stage;
   const H = WALL_HALF;
   const c = sub(state.p, light);
-  const cc = dot(c, c), R = REACH[state.b ? 1 : 0][state.i], RR = R * R;
-  const parts = worldParts(state);
-  const boxes = state.b ? parts.map((q) => ({ o: q.axes.map((v) => dot(sub(q.c, light), v)), axes: q.axes, half: q.half })) : [];
-  const caps = state.b ? [] : parts.map(({ a, b, r }) => {
+  const cc = dot(c, c), R = REACH[state.b][state.i], RR = R * R;
+  const parts = worldParts(state), bars = isBars(state.b);
+  const boxes = bars ? parts.map((q) => ({ o: q.axes.map((v) => dot(sub(q.c, light), v)), axes: q.axes, half: q.half })) : [];
+  const caps = bars ? [] : parts.map(({ a, b, r }) => {
     const o = sub(a, light), e = sub(b, a);
     return { ox: o[0], oy: o[1], oz: o[2], ex: e[0], ey: e[1], ez: e[2], ee: dot(e, e), oe: dot(o, e), rr: r * r };
   });

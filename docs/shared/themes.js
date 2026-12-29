@@ -51,10 +51,9 @@ export const THEMES = [
 // For practising alone: things one body can manage, in the order they come up.
 export const EASY_THEMES = [
   { id: 'ball', name: 'ボール', s: [C(0, 0, 0.5)] },
-  { id: 'sausage', name: 'ソーセージ', s: [L(0.2, [-0.55, -0.35], [0.55, 0.35])] },
+  { id: 'sausage', name: 'ソーセージ', s: [L(0.3, [-0.36, -0.2], [0.36, 0.2])] },
   { id: 'tofu', name: 'とうふ', s: [box(-0.5, -0.4, 0.5, 0.4)] },
   { id: 'egg', name: 'たまご', s: [E(0, 0, 0.45, 0.6)] },
-  { id: 'ring', name: '浮き輪', s: [C(0, 0, 0.62), cut(C(0, 0, 0.2))] },
 ];
 
 export const THEME_BY_ID = Object.fromEntries([...THEMES, ...EASY_THEMES].map((t) => [t.id, t]));

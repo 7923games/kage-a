@@ -6,7 +6,7 @@ import { shadowMask, matchPercent, targetMask, evaluate } from '../docs/shared/s
 import { puzzle, puzzleIds, variants } from '../docs/shared/puzzle.js';
 import { THEMES, EASY_THEMES } from '../docs/shared/themes.js';
 import { COMMENTS, pickComment, postText } from '../docs/shared/comments.js';
-import { BONES } from '../docs/shared/poses.js';
+import { BONES, hasPoses } from '../docs/shared/poses.js';
 import { overlap, onScreen, TOUCH } from '../tools/solve.js';
 
 test('stages are deterministic and keep lamp and wall on screen', () => {
@@ -98,12 +98,19 @@ test('standing boxy body shows daylight between arms, trunk and legs', () => {
   assert.ok(runs.at(-3) === 2, 'two separate legs');
 });
 
-test('overlap is measured between bodies of either kind', () => {
+test('plain shapes look the same in every pose', () => {
+  const st = makeStage(3), mask = (i, b) => shadowMask(st, [{ ...spawnState(st, 0, 1), i, b }], 64);
+  for (let b = 0; b < BONES.length; b++) assert.equal(String(mask(0, b)) === String(mask(1, b)), !hasPoses(b));
+});
+
+test('overlap is measured between capsules and blocks', () => {
   const at = (x, b) => ({ p: [x, 2, 0], q: [0, 0, 0, 1], i: 0, b });
-  for (const a of [0, 1]) for (const b of [0, 1]) {
+  for (const a of [2, 3]) for (const b of [2, 3]) {
     assert.ok(overlap([at(0, a), at(0.1, b)]) > 0.1);
     assert.equal(overlap([at(0, a), at(1.2, b)]), 0);
   }
+  const depth = (x, a, b) => Math.round(overlap([at(0, a), at(x, b)]) * 1000) / 1000;
+  assert.deepEqual([depth(0.5, 2, 2), depth(0.56, 2, 3), depth(0.62, 3, 3)], [0.1, 0.1, 0.1]);
 });
 
 test('comments', () => {
