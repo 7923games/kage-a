@@ -1,6 +1,8 @@
 // Finds body placements whose shadow looks like a theme, by simulated annealing with the game's own rules.
 // Only the capsule and the block are used: people cast frayed outlines in which nobody recognises anything.
-import { makeStage, spawnState, clampPos, project, rng } from '../docs/shared/stage.js';
+// They keep their normal form, as the other forms were tried and made no shadow look more like its theme;
+// a theme can ask for another one (form).
+import { makeStage, clampPos, project, rng } from '../docs/shared/stage.js';
 import { castShadow } from '../docs/shared/score.js';
 import { themeMask } from '../docs/shared/themes.js';
 import { REACH, worldParts } from '../docs/shared/poses.js';
@@ -137,7 +139,11 @@ export function solve(theme, n, seed, scale, iters) {
   const r = rng(seed ^ 0x5bd1e995), kind = () => (r() < 0.5 ? 2 : 3), stage = makeStage(seed), target = scaledMask(theme, S, scale), w = weights(target, S, scale);
   const area = target.reduce((a, b) => a + b, 0), count = new Uint8Array(S * S);
   const g = () => (r() + r() + r() - 1.5) / 1.5;
-  const states = Array.from({ length: n }, (_, i) => ({ ...spawnState(stage, i, n), b: kind() }));
+  // Start in front of the picture: the players' own start on the floor casts no shadow to work on
+  const mid = add(stage.wall, mul(sub(stage.light, stage.wall), 0.45)), facing = quatAxis([0, 1, 0], Math.atan2(stage.n[0], stage.n[2]));
+  const states = Array.from({ length: n }, (_, i) => ({
+    p: clampPos(stage, mad(mid, stage.u, (i - (n - 1) / 2) * Math.min(0.9, 3.2 / n))), q: facing, i: theme.form ?? 0, b: kind(),
+  }));
   const masks = states.map((s) => castShadow(stage, s, S)), solids = states.map(solid);
   const pairs = solids.map((x, i) => solids.map((y, j) => (i === j ? 0 : sunk(x, y))));
   let net = 0, edge, best = -Infinity, bestStates = null;

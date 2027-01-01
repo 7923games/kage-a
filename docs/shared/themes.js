@@ -54,6 +54,7 @@ export const EASY_THEMES = [
   { id: 'sausage', name: 'ソーセージ', s: [L(0.3, [-0.36, -0.2], [0.36, 0.2])] },
   { id: 'tofu', name: 'とうふ', s: [box(-0.5, -0.4, 0.5, 0.4)] },
   { id: 'egg', name: 'たまご', s: [E(0, 0, 0.45, 0.6)] },
+  { id: 'pencil', name: 'えんぴつ', s: [box(-0.18, -0.72, 0.18, 0.72)], form: 1 }, // needs the thin form
 ];
 
 export const THEME_BY_ID = Object.fromEntries([...THEMES, ...EASY_THEMES].map((t) => [t.id, t]));

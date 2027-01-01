@@ -19,7 +19,7 @@ export function puzzle(id, n, k) {
   const row = Number.isInteger(n) && Number.isInteger(k) && Object.hasOwn(PUZZLES, n) && Object.hasOwn(PUZZLES[n], id) && PUZZLES[n][id][k];
   if (!row) return null;
   const [seed, scale, ...bodies] = row;
-  const solution = bodies.map((b) => ({ p: b.slice(0, 3).map((x) => x / 1000), q: quatNorm(b.slice(3, 7).map((x) => x / 1000)), i: 0, b: b[7] }));
+  const solution = bodies.map((b) => ({ p: b.slice(0, 3).map((x) => x / 1000), q: quatNorm(b.slice(3, 7).map((x) => x / 1000)), i: b[8] ?? 0, b: b[7] }));
   return { id, name: THEME_BY_ID[id].name, n, k, seed, ideal: THEME_BY_ID[id], scale: scale / 1000, solution, mask: shadowMask(makeStage(seed), solution, MASK_SIZE) };
 }
 

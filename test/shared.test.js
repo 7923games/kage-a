@@ -6,7 +6,7 @@ import { shadowMask, matchPercent, targetMask, evaluate } from '../docs/shared/s
 import { puzzle, puzzleIds, variants } from '../docs/shared/puzzle.js';
 import { THEMES, EASY_THEMES } from '../docs/shared/themes.js';
 import { COMMENTS, pickComment, postText } from '../docs/shared/comments.js';
-import { BONES, hasPoses } from '../docs/shared/poses.js';
+import { BONES, CAPSULES, BLOCKS } from '../docs/shared/poses.js';
 import { overlap, onScreen, TOUCH } from '../tools/solve.js';
 
 test('stages are deterministic and keep lamp and wall on screen', () => {
@@ -65,10 +65,10 @@ test('scoring rewards filling the target and punishes spilling', () => {
 });
 
 test('every theme is chunky', () => {
-  const n = 80, rad = 5; // opening with a disc about as wide as a limb's shadow
-  const disc = [];
-  for (let y = -rad; y <= rad; y++) for (let x = -rad; x <= rad; x++) if (x * x + y * y <= rad * rad) disc.push([x, y]);
+  const n = 80;
   for (const t of [...THEMES, ...EASY_THEMES]) {
+    const rad = t.form ? 3 : 5, disc = []; // opening with a disc about as wide as the shadow of a limb, or of the thin form
+    for (let y = -rad; y <= rad; y++) for (let x = -rad; x <= rad; x++) if (x * x + y * y <= rad * rad) disc.push([x, y]);
     const m = targetMask(t, n);
     const at = (a, x, y) => (x < 0 || y < 0 || x >= n || y >= n ? 0 : a[y * n + x]);
     const eroded = m.map((_, k) => +disc.every(([x, y]) => at(m, (k % n) + x, Math.floor(k / n) + y)));
@@ -98,9 +98,20 @@ test('standing boxy body shows daylight between arms, trunk and legs', () => {
   assert.ok(runs.at(-3) === 2, 'two separate legs');
 });
 
-test('plain shapes look the same in every pose', () => {
-  const st = makeStage(3), mask = (i, b) => shadowMask(st, [{ ...spawnState(st, 0, 1), i, b }], 64);
-  for (let b = 0; b < BONES.length; b++) assert.equal(String(mask(0, b)) === String(mask(1, b)), !hasPoses(b));
+test('plain shapes have three forms, none of them a ball or a cube', () => {
+  assert.deepEqual(BONES.map((b) => b.length), [12, 12, 3, 3]);
+  for (const [r, half] of CAPSULES) assert.ok((r + half) / r > 1.4);
+  for (const sides of BLOCKS) {
+    const [a, b, c] = [...sides].sort((x, y) => x - y);
+    assert.ok(b / a > 1.35 && c / b > 1.35, String(sides));
+  }
+});
+
+test('standing at the start scores nothing, whatever the body', () => {
+  for (const id of puzzleIds(1)) for (let k = 0; k < variants(id, 1); k++) {
+    const p = puzzle(id, 1, k), st = makeStage(p.seed);
+    for (const b of [2, 3]) for (const i of [0, 1, 2]) assert.equal(evaluate(st, p, [{ ...spawnState(st, 0, 1), b, i }]).score, 0);
+  }
 });
 
 test('overlap is measured between capsules and blocks', () => {

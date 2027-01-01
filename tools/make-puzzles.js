@@ -22,14 +22,14 @@ const PLAN = [null, [60, 6000, 0.9, 1.1], [200, 8000, 0.6, 0.85], [140, 8000, 0.
   [80, 7000, 0.8, 1], [65, 7000, 0.85, 1], [55, 7000, 0.88, 1], [45, 7000, 0.9, 1]];
 
 const themesFor = (n) => (n === 1 ? EASY_THEMES : THEMES);
-const unpack = (b) => ({ p: b.slice(0, 3).map((x) => x / 1000), q: quatNorm(b.slice(3, 7).map((x) => x / 1000)), i: 0, b: b[7] });
+const unpack = (b) => ({ p: b.slice(0, 3).map((x) => x / 1000), q: quatNorm(b.slice(3, 7).map((x) => x / 1000)), b: b[7], i: b[8] ?? 0 });
 
 if (!isMainThread) {
   parentPort.on('message', ({ theme, n, seed, scale, steps }) => {
     const t = themesFor(n).find((x) => x.id === theme), got = solve(t, n, seed, scale, steps);
     if (!got) return parentPort.postMessage(null);
     // Judge what will really be stored, after rounding
-    const bodies = got.states.map((s) => [...s.p, ...s.q].map((x) => Math.round(x * 1000)).concat(s.b));
+    const bodies = got.states.map((s) => [...s.p, ...s.q].map((x) => Math.round(x * 1000)).concat(s.b, s.i || []));
     const stage = makeStage(seed), states = bodies.map(unpack).map((s) => ({ ...s, p: clampPos(stage, s.p) }));
     const ok = overlap(states) <= TOUCH + 0.002 && states.every((s) => onScreen(stage, s.p));
     parentPort.postMessage(ok ? { theme, n, seed, scale, ...judge(t, scale, stage, states), bodies } : null);
@@ -68,6 +68,6 @@ if (!isMainThread) {
   }
   writeFileSync(new URL('../docs/shared/puzzles.js', import.meta.url),
     `// Made by tools/make-puzzles.js, do not edit.
-// PUZZLES[head count][theme id] = [[stage seed, size of the drawing x1000, ...bodies], ...]; body = position and rotation x1000, body type.
+// PUZZLES[head count][theme id] = [[stage seed, size of the drawing x1000, ...bodies], ...]; body = position and rotation x1000, body type, form if not 0.
 export const PUZZLES = ${JSON.stringify(out).replaceAll(']]],', ']]],\n')};\n`);
 }

@@ -1,6 +1,6 @@
 // Two people share the same poses: a round one made of capsules and a boxy one made of square bars.
 // Both are just head, trunk and four limbs of one constant thickness. Besides them there are two plain
-// shapes without any limbs or poses: one capsule and one block.
+// shapes without limbs, a capsule and a block, which come in a few proportions instead of poses ("forms").
 // Rendering and scoring both use these exact shapes, so what players see is what gets scored.
 import { add, mad, sub, mul, dot, cross, norm, rotate } from './vec.js';
 
@@ -93,24 +93,22 @@ function buildBoxy(p) {
   return centre(bars, () => B.limb);
 }
 
-export const POSE_COUNT = POSES.length;
-
-// The plain shapes stand upright and face +Z like everybody else. No two sides of the block are alike,
-// so turning it gives three different rectangles.
-export const CAPSULE = { r: 0.3, half: 0.4 };         // radius, half length of the straight part
-export const BLOCK = { w: 0.36, h: 0.65, d: 0.2 };    // half sizes
-const capsule = [[[0, -CAPSULE.half, 0], [0, CAPSULE.half, 0], CAPSULE.r]];
-const block = [[[0, -BLOCK.h, 0], [0, BLOCK.h, 0], [BLOCK.w, BLOCK.d], 0, 0]];
+// The plain shapes stand upright and face +Z like everybody else. Their forms: normal, long and thin, short.
+// None of them is a ball or a cube, and no two sides of a block are alike, so turning always changes the shadow.
+export const CAPSULES = [[0.3, 0.4], [0.17, 0.62], [0.34, 0.17]];                    // radius, half length of the straight part
+export const BLOCKS = [[0.36, 0.65, 0.2], [0.17, 0.8, 0.12], [0.44, 0.31, 0.2]];     // half width, height and depth
+const capsule = ([r, half]) => [[[0, -half, 0], [0, half, 0], r]];
+const block = ([w, h, d]) => [[[0, -h, 0], [0, h, 0], [w, d], 0, 0]];
 
 /**
- * Bones in body space by body type, then by pose. Types: 0 = round person, 1 = boxy person, 2 = capsule,
+ * Bones in body space by body type, then by pose or form. Types: 0 = round person, 1 = boxy person, 2 = capsule,
  * 3 = block. So the odd ones are made of bars and the even ones of capsules.
  */
-export const BONES = [POSES.map(buildRound), POSES.map(buildBoxy), POSES.map(() => capsule), POSES.map(() => block)];
+export const BONES = [POSES.map(buildRound), POSES.map(buildBoxy), CAPSULES.map(capsule), BLOCKS.map(block)];
 export const BODY_COUNT = BONES.length;
 export const isBars = (type) => type % 2 === 1;
-/** Has this body type poses to choose from? */
-export const hasPoses = (type) => type < 2;
+/** Is it a plain shape, which has a face? */
+export const isPlain = (type) => type > 1;
 
 /** Oriented box { c, axes, half } of a bar, kept square to the front of the body. */
 export function boxOf([a, b, [w, h], e0, e1]) {
@@ -122,7 +120,7 @@ export function boxOf([a, b, [w, h], e0, e1]) {
 }
 
 const size = (v) => Math.sqrt(dot(v, v));
-/** Bounding radius around the body's centre, [body type][pose]. */
+/** Bounding radius around the body's centre, [body type][pose or form]. */
 export const REACH = BONES.map((poses, type) => poses.map((bones) => Math.max(...(isBars(type)
   ? bones.map(boxOf).map(({ c, half }) => size(c) + size(half))
   : bones.flatMap(([a, b, r]) => [size(a) + r, size(b) + r])))));

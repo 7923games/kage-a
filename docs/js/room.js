@@ -5,7 +5,7 @@ import { cleanName } from '../shared/themes.js';
 import { puzzle, puzzleIds, variants, packTheme } from '../shared/puzzle.js';
 import { evaluate } from '../shared/score.js';
 import { pickComment } from '../shared/comments.js';
-import { POSE_COUNT, BODY_COUNT } from '../shared/poses.js';
+import { BONES } from '../shared/poses.js';
 import { quatNorm } from '../shared/vec.js';
 
 export const MAX_PLAYERS = 8;
@@ -160,7 +160,7 @@ export class Room {
     const nums = (a, n) => Array.isArray(a) && a.length === n && a.every((x) => Number.isFinite(x) && Math.abs(x) < 1e3);
     if (!m || !nums(m.p, 3) || !nums(m.q, 4)) return;
     const index = (x, n) => Number.isInteger(x) && x >= 0 && x < n;
-    if (!index(m.i, POSE_COUNT) || !index(m.b, BODY_COUNT)) return;
+    if (!index(m.b, BONES.length) || !index(m.i, BONES[m.b].length)) return;
     p.state = { p: clampPos(this.stage, m.p), q: quatNorm(m.q), i: m.i, b: m.b };
     this.sync();
   }

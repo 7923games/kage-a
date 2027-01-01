@@ -1,7 +1,7 @@
 // Keyboard / mouse control of the local player. Movement is relative to the camera.
 import { quatAxis, quatMul, quatNorm, norm, cross, sub, mad, len } from '../shared/vec.js';
 import { clampPos } from '../shared/stage.js';
-import { POSE_COUNT, BODY_COUNT, hasPoses } from '../shared/poses.js';
+import { BONES, BODY_COUNT } from '../shared/poses.js';
 
 const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight']);
 const SPEED = 3.8, LIFT = 3, TURN = 0.011;
@@ -23,6 +23,7 @@ export class Input {
       if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); hooks.ok(); }
       if (e.code === 'KeyE' && this.me && !hooks.locked()) {
         this.me.b = this.body = (this.me.b + 1) % BODY_COUNT;
+        this.me.i = this.forms[this.body];
         localStorage.setItem('kage.body', String(this.body));
         hooks.pose();
       }
@@ -53,7 +54,7 @@ export class Input {
     addEventListener('wheel', (e) => {
       if (!this.active) return;
       e.preventDefault();
-      if (hooks.locked() || !this.me || !hasPoses(this.me.b)) return;
+      if (hooks.locked() || !this.me) return;
       const now = performance.now();
       if (now - lastWheel > 250) wheel = 0;
       lastWheel = now;
@@ -62,8 +63,8 @@ export class Input {
       if (Math.abs(wheel) < 50) return;
       const step = Math.sign(wheel);
       wheel = 0;
-      const n = POSE_COUNT;
-      this.me.i = (this.me.i + step + n) % n;
+      const n = BONES[this.me.b].length;
+      this.me.i = this.forms[this.me.b] = (this.me.i + step + n) % n;
       hooks.pose();
     }, { passive: false });
   }
@@ -71,6 +72,7 @@ export class Input {
   begin(stage, state) {
     this.stage = stage;
     this.me = { p: [...state.p], q: [...state.q], i: state.i, b: this.body ?? state.b };
+    this.forms = BONES.map(() => 0); // the pose or form last used with each body
     this.home = [...state.q];
     this.vel = [0, 0, 0];
     this.fwd = norm(sub(stage.target, stage.camera));

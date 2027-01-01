@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WALL_HALF, FOV } from '../shared/stage.js';
-import { BONES, BLOCK, CAPSULE, boxOf, isBars, hasPoses } from '../shared/poses.js';
+import { BONES, BLOCKS, CAPSULES, boxOf, isBars, isPlain } from '../shared/poses.js';
 
 const V = (a) => new THREE.Vector3(...a);
 const UP = new THREE.Vector3(0, 1, 0);
@@ -43,25 +43,27 @@ const skin = () => new THREE.MeshStandardMaterial({ color: WHITE, roughness: 0.9
 
 const INKY = new THREE.MeshStandardMaterial({ color: '#17121b', roughness: 0.6 });
 /** Eyes and a mouth on the front (+Z) of a plain shape, to tell which way it looks. They cast no shadow. */
-function face(type) {
-  const front = isBars(type) ? () => BLOCK.d : (x) => Math.sqrt(CAPSULE.r ** 2 - x * x); // surface at x
-  const g = new THREE.Group(), y = CAPSULE.half * 0.72, dot = new THREE.SphereGeometry(1, 16, 12);
-  for (const x of [-0.135, 0.135]) {
+function face(type, form) {
+  const bars = isBars(type), [r, half] = CAPSULES[form], [w, h, d] = BLOCKS[form];
+  const z = Math.min(1, (bars ? w : r) / 0.27); // smaller on thin bodies
+  const front = bars ? () => d : (x) => Math.sqrt(r * r - x * x); // surface at x
+  const g = new THREE.Group(), y = bars ? h - 0.34 * z : half * 0.72, dot = new THREE.SphereGeometry(1, 16, 12);
+  for (const x of [-0.135 * z, 0.135 * z]) {
     const eye = new THREE.Mesh(dot, INKY);
     eye.position.set(x, y, front(x));
-    eye.scale.set(0.048, 0.07, 0.02);
-    eye.rotation.y = isBars(type) ? 0 : Math.asin(x / CAPSULE.r);
+    eye.scale.set(0.048 * z, 0.07 * z, 0.02);
+    eye.rotation.y = bars ? 0 : Math.asin(x / r);
     g.add(eye);
   }
   const smile = Array.from({ length: 13 }, (_, k) => {
-    const a = Math.PI * (1.15 + 0.7 * k / 12), x = Math.cos(a) * 0.115;
-    return new THREE.Vector3(x, y - 0.06 + Math.sin(a) * 0.115, front(x));
+    const a = Math.PI * (1.15 + 0.7 * k / 12), x = Math.cos(a) * 0.115 * z;
+    return new THREE.Vector3(x, y + (Math.sin(a) * 0.115 - 0.06) * z, front(x));
   });
-  g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(smile), 24, 0.019, 8), INKY));
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(smile), 24, 0.019 * Math.max(z, 0.75), 8), INKY));
   return g;
 }
 
-const FACES = BONES.map((_, type) => (hasPoses(type) ? null : face(type)));
+const FACES = BONES.map((forms, type) => (isPlain(type) ? forms.map((_, form) => face(type, form)) : []));
 
 /** A white player with every type of body; only the chosen one is shown and scored. */
 class Human {
@@ -73,19 +75,20 @@ class Human {
     this.bodies = BONES.map((poses, type) => {
       const group = new THREE.Group(), bars = isBars(type);
       this.root.add(group);
-      if (FACES[type]) group.add(FACES[type].clone());
+      const faces = FACES[type].map((f) => f.clone());
+      for (const f of faces) group.add(f);
       const bones = poses[0].map(([a, b, r]) => ({
         a: V(a),
         b: V(b),
+        size: [r].flat(), // radius, or half width and half depth
         meshes: (bars ? [cube] : [ball, ball, tube]).map((g) => {
           const m = new THREE.Mesh(g, material);
           m.castShadow = m.receiveShadow = true;
-          if (!bars) m.scale.setScalar(r);
           group.add(m);
           return m;
         }),
       }));
-      return { group, bones };
+      return { group, bones, faces };
     });
   }
 
@@ -102,15 +105,17 @@ class Human {
     if (snap || swapped) this.move(1);
   }
 
-  /** Eases the visible body towards its pose; k = 1 jumps there. */
+  /** Eases the visible body towards its pose or form; k = 1 jumps there. */
   move(k) {
     const target = BONES[this.b][this.i];
     this.bodies.forEach(({ group }, type) => { group.visible = type === this.b; });
-    this.bodies[this.b].bones.forEach(({ a, b, meshes }, n) => {
+    this.bodies[this.b].faces.forEach((f, form) => { f.visible = form === this.i; });
+    this.bodies[this.b].bones.forEach(({ a, b, size, meshes }, n) => {
       a.lerp(V(target[n][0]), k);
       b.lerp(V(target[n][1]), k);
+      [target[n][2]].flat().forEach((x, j) => { size[j] += (x - size[j]) * k; });
       if (isBars(this.b)) {
-        const { c, axes, half } = boxOf([a.toArray(), b.toArray(), ...target[n].slice(2)]);
+        const { c, axes, half } = boxOf([a.toArray(), b.toArray(), size, ...target[n].slice(3)]);
         meshes[0].position.set(...c);
         meshes[0].quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(...axes.map(V)));
         meshes[0].scale.set(...half);
@@ -121,6 +126,7 @@ class Human {
       s1.position.copy(b);
       t.position.copy(a).addScaledVector(d, 0.5);
       t.quaternion.setFromUnitVectors(UP, d.divideScalar(l));
+      for (const m of meshes) m.scale.setScalar(size[0]);
       t.scale.y = l;
     });
   }

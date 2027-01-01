@@ -22,7 +22,7 @@ test('a full room starts, everyone OK reveals, and the next round follows', asyn
   assert.ok(a.last('room').room.players[1].name.length <= 12);
 
   const s = a.last('round').states[0];
-  a.send({ t: 's', p: [s.p[0], 2, s.p[2]], q: [0, 0, 0, 2], i: 3, b: 3 });
+  a.send({ t: 's', p: [s.p[0], 2, s.p[2]], q: [0, 0, 0, 2], i: 2, b: 3 });
   await sleep(150);
   assert.deepEqual(b.last('st').s[0].q, [0, 0, 0, 1]);
 
@@ -48,7 +48,7 @@ test('time up, hostile input, leaving', async (t) => {
   room.startRound();
   const before = JSON.stringify(room.states());
   for (const m of [null, 1, 'x', {}, { t: 'constructor' }, { t: 's' }, { t: 's', p: [1, null, 3], q: [0, 0, 0, 1], i: 0, b: 0 },
-    { t: 's', p: [1, 2, 3], q: [0, 0, 0, 1], i: 99, b: 0 }, { t: 's', p: [1, 2, 1e9], q: [0, 0, 0, 1], i: 0, b: 0 }, { t: 's', p: [1, 2, 3], q: [0, 0, 0, 1], i: 0, b: 4 }, { t: 's', p: [1, 2, 3], q: [0, 0, 0, 1], i: 0, b: 'x' }, { t: 'start' }]) a.send(m);
+    { t: 's', p: [1, 2, 3], q: [0, 0, 0, 1], i: 99, b: 0 }, { t: 's', p: [1, 2, 1e9], q: [0, 0, 0, 1], i: 0, b: 0 }, { t: 's', p: [1, 2, 3], q: [0, 0, 0, 1], i: 0, b: 4 }, { t: 's', p: [1, 2, 3], q: [0, 0, 0, 1], i: 0, b: 'x' }, { t: 's', p: [1, 2, 3], q: [0, 0, 0, 1], i: 3, b: 2 }, { t: 'start' }]) a.send(m);
   assert.equal(JSON.stringify(room.states()), before);
   await sleep(200);
   assert.ok(a.last('reveal'));
